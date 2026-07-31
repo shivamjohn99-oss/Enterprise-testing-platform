@@ -1,0 +1,164 @@
+openapi: 3.0.3
+info:
+  title: Enterprise Testing Portal API
+  version: 0.1.0
+  description: >
+    REST API for the Enterprise Testing Portal backend. This contract is
+    extended as real endpoints are implemented in backend/src/routes.
+servers:
+  - url: http://localhost:4000
+    description: Local development
+paths:
+  /api/health:
+    get:
+      summary: Backend health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Backend is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /api/test-config:
+    get:
+      summary: Available options for the Run Test form
+      operationId: getTestConfig
+      responses:
+        "200":
+          description: Products (with their modules), test types, browsers, and environments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestConfig"
+  /api/test-runs:
+    post:
+      summary: Start a real Playwright run against LIMSTESTING
+      operationId: postTestRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestRunRequest"
+      responses:
+        "202":
+          description: Run started (asynchronous — stream progress via /api/test-runs/{id}/stream)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestRun"
+        "400":
+          description: Unrecognized product/module/browser
+        "409":
+          description: A test run is already in progress
+  /api/test-runs/{id}/stream:
+    get:
+      summary: Server-Sent-Events stream of a run's live output
+      description: >
+        text/event-stream response. Replays buffered log lines as `event: line`
+        (data is a JSON-encoded string), then streams new lines live, then sends
+        a final `event: done` (data is the finished TestRun) before closing.
+        Not expressible as a typed JSON response schema since it's a stream —
+        documented descriptively.
+      operationId: streamTestRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: text/event-stream of line/done events (see description)
+        "404":
+          description: Unknown test run id
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status, service, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+        service:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    ModuleOption:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    ProductOption:
+      type: object
+      required: [id, name, modules]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleOption"
+    TestConfig:
+      type: object
+      required: [products, testTypes, browsers, environments]
+      properties:
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductOption"
+        testTypes:
+          type: array
+          items:
+            type: string
+        browsers:
+          type: array
+          items:
+            type: string
+        environments:
+          type: array
+          items:
+            type: string
+    TestRunRequest:
+      type: object
+      required: [productId, moduleId, testTypes, browser, environment]
+      properties:
+        productId:
+          type: string
+        moduleId:
+          type: string
+        testTypes:
+          type: array
+          items:
+            type: string
+        browser:
+          type: string
+        environment:
+          type: string
+    TestRun:
+      type: object
+      required: [id, request, status, startedAt]
+      properties:
+        id:
+          type: string
+        request:
+          $ref: "#/components/schemas/TestRunRequest"
+        status:
+          type: string
+          enum: [queued, running, passed, failed, error]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        exitCode:
+          type: integer
