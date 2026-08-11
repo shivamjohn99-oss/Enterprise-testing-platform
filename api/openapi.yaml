@@ -52,6 +52,49 @@ paths:
           description: Unrecognized product/module/browser
         "409":
           description: A test run is already in progress
+    get:
+      summary: Paginated run history, newest first
+      operationId: listTestRuns
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Run summaries (no log — see GET /api/test-runs/{id} for that)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestRunListResponse"
+  /api/test-runs/{id}:
+    get:
+      summary: A single run's current state, including its full log
+      operationId: getTestRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Works for both in-progress and completed runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestRunDetail"
+        "404":
+          description: Unknown test run id
   /api/test-runs/{id}/stream:
     get:
       summary: Server-Sent-Events stream of a run's live output
@@ -73,6 +116,536 @@ paths:
           description: text/event-stream of line/done events (see description)
         "404":
           description: Unknown test run id
+  /api/repository-analysis/snapshot:
+    post:
+      summary: Parse LIMSTESTING into a structured RepositorySnapshot and persist it
+      operationId: postRepositorySnapshot
+      responses:
+        "201":
+          description: Snapshot created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositorySnapshot"
+        "500":
+          description: LIMS_TESTING_PROJECT_PATH is not configured
+  /api/repository-analysis/snapshot/latest:
+    get:
+      summary: The most recently created repository snapshot
+      operationId: getLatestRepositorySnapshot
+      responses:
+        "200":
+          description: Latest snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositorySnapshot"
+        "404":
+          description: No snapshot exists yet
+  /api/repository-analysis/snapshot/{id}:
+    get:
+      summary: A specific repository snapshot by id
+      operationId: getRepositorySnapshot
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositorySnapshot"
+        "404":
+          description: Unknown snapshot id
+  /api/knowledge/ingest:
+    post:
+      summary: Ingest the latest repository snapshot and LIMSTESTING's markdown docs into the knowledge base
+      description: Fully replaces knowledge_entries. Requires a repository snapshot to already exist.
+      operationId: postKnowledgeIngest
+      responses:
+        "200":
+          description: Ingestion complete
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entryCount]
+                properties:
+                  entryCount:
+                    type: integer
+        "409":
+          description: No repository snapshot exists yet
+        "500":
+          description: LIMS_TESTING_PROJECT_PATH is not configured
+  /api/knowledge:
+    get:
+      summary: Query knowledge entries
+      operationId: listKnowledge
+      parameters:
+        - name: module
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Matching entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KnowledgeEntry"
+  /api/knowledge/{id}:
+    get:
+      summary: A single knowledge entry by id
+      operationId: getKnowledgeEntry
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeEntry"
+        "404":
+          description: Unknown knowledge entry id
+  /api/ai/health:
+    post:
+      summary: Exercise the full AI orchestrator pipeline (agentManager -> contextBuilder -> promptBuilder -> aiService -> provider) with a trivial task
+      operationId: postAiHealth
+      parameters:
+        - name: module
+          in: query
+          required: false
+          description: Optional module to scope the context pull to, for verifying contextBuilder pulls real, relevant knowledge
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Call completed (status may still be "refused" or reflect provider content — reachable indicates success specifically)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reachable]
+                properties:
+                  reachable:
+                    type: boolean
+                  status:
+                    type: string
+                  latencyMs:
+                    type: integer
+                  errorMessage:
+                    type: string
+        "503":
+          description: AI provider API key is not configured
+        "502":
+          description: Provider call failed
+  /api/ai/logs:
+    get:
+      summary: Query AI call logs
+      operationId: getAiLogs
+      parameters:
+        - name: agentType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Matching AI call log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AiCallLogEntry"
+  /api/test-runs/{id}/analyze:
+    post:
+      summary: Bug Analysis Agent — analyze every failure in a completed run
+      operationId: postAnalyzeRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: One BugAnalysis per failure
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BugAnalysis"
+        "404":
+          description: Unknown test run id
+        "409":
+          description: Run has not finished yet
+        "400":
+          description: Run has no failures to analyze
+  /api/test-runs/{id}/analysis:
+    get:
+      summary: Retrieve all bug analyses for a run
+      operationId: getRunAnalyses
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Analyses for the run (empty array if none yet)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BugAnalysis"
+  /api/test-runs/{id}/heal/{testCaseId}:
+    post:
+      summary: Healing Agent — attempt to heal one locator-failed test
+      operationId: postHeal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: testCaseId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: A complete HealingReport, regardless of classification/outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealingReport"
+        "404":
+          description: Unknown test run or test case id
+        "400":
+          description: The named test case did not fail in this run
+  /api/healing-reports/{id}:
+    get:
+      summary: Retrieve a healing report
+      operationId: getHealingReport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealingReport"
+        "404":
+          description: Unknown healing report id
+  /api/healing-reports:
+    get:
+      summary: List healing reports awaiting human review
+      operationId: listHealingReports
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only "pending-approval" is supported
+          schema:
+            type: string
+            enum: [pending-approval]
+      responses:
+        "200":
+          description: Pending reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HealingReport"
+  /api/healing-reports/{id}/approve:
+    post:
+      summary: Approve a pending healing report (does not itself modify LIMSTESTING)
+      operationId: postApproveHealingReport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approvedBy:
+                  type: string
+      responses:
+        "200":
+          description: Report marked approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealingReport"
+        "404":
+          description: Unknown healing report id
+        "409":
+          description: Report is not currently pending
+  /api/healing-reports/{id}/reject:
+    post:
+      summary: Reject a pending healing report
+      operationId: postRejectHealingReport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Report marked rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealingReport"
+        "404":
+          description: Unknown healing report id
+        "409":
+          description: Report is not currently pending
+  /api/healing-reports/{id}/apply:
+    post:
+      summary: Apply an already-approved healing report as a real, precise change to LIMSTESTING's page object
+      description: >
+        The only endpoint in this system that writes to LIMSTESTING's source.
+        A single, targeted replacement of one locator's selector value —
+        never a full-file rewrite. Impossible unless the report is already
+        "approved" (enforced server-side).
+      operationId: postApplyHealingReport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Report marked applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealingReport"
+        "404":
+          description: Unknown healing report id
+        "409":
+          description: Report is not currently approved
+        "400":
+          description: Report has no resolvable target file/locator or candidate
+  /api/workflow-discovery/run:
+    post:
+      summary: Trigger a workflow discovery run for a module
+      operationId: postWorkflowDiscoveryRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [module]
+              properties:
+                module:
+                  type: string
+      responses:
+        "201":
+          description: The completed (or failed) discovery run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDiscoveryRun"
+        "400":
+          description: Missing or unsupported module
+  /api/workflow-discovery/run/{id}:
+    get:
+      summary: Retrieve a workflow discovery run
+      operationId: getWorkflowDiscoveryRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDiscoveryRun"
+        "404":
+          description: Unknown discovery run id
+  /api/workflow-discovery/compare/{id}:
+    get:
+      summary: Compare a discovery run's captured map against documented workflow knowledge
+      operationId: getWorkflowDiscoveryComparison
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agreement/discrepancy comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowComparison"
+        "404":
+          description: Unknown discovery run id
+        "409":
+          description: Run has no captured map to compare
+  /api/test-plans:
+    post:
+      summary: Generate a test plan from a goal + module
+      operationId: postTestPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goal, module]
+              properties:
+                goal:
+                  type: string
+                module:
+                  type: string
+      responses:
+        "201":
+          description: The generated plan with its proposed scenarios (all reviewStatus="pending")
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestPlanWithScenarios"
+        "400":
+          description: Missing goal or module
+        "503":
+          description: AI provider not configured
+        "502":
+          description: AI call failed or returned unparseable output
+  /api/test-plans/{id}:
+    get:
+      summary: Retrieve a test plan and its scenarios
+      operationId: getTestPlan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestPlanWithScenarios"
+        "404":
+          description: Unknown test plan id
+  /api/test-plans/{id}/scenarios/{scenarioId}:
+    patch:
+      summary: Set a scenario's review status
+      operationId: patchScenarioReview
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scenarioId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewStatus]
+              properties:
+                reviewStatus:
+                  type: string
+                  enum: [pending, approved, rejected, needs-revision]
+                reviewerNotes:
+                  type: string
+      responses:
+        "200":
+          description: The updated scenario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedScenario"
+        "404":
+          description: Unknown plan or scenario id
+        "400":
+          description: Invalid reviewStatus
+  /api/test-plans/{id}/export:
+    get:
+      summary: Export only the approved scenarios, Markdown, grouped by category
+      operationId: getTestPlanExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Markdown document (text/markdown)
+        "404":
+          description: Unknown test plan id
 components:
   schemas:
     HealthStatus:
@@ -162,3 +735,420 @@ components:
           format: date-time
         exitCode:
           type: integer
+    TestRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/TestRun"
+        - type: object
+          required: [log]
+          properties:
+            log:
+              type: array
+              items:
+                type: string
+    TestRunListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestRun"
+        total:
+          type: integer
+    LocatorInfo:
+      type: object
+      required: [name, selectorKind, selectorValue]
+      properties:
+        name:
+          type: string
+        selectorKind:
+          type: string
+          enum: [getByLabel, getByRole, getByText, getByTestId, locator, dynamic-factory]
+        selectorValue:
+          type: string
+          nullable: true
+    PageObjectInfo:
+      type: object
+      required: [module, filePath, locators]
+      properties:
+        module:
+          type: string
+        filePath:
+          type: string
+        locators:
+          type: array
+          items:
+            $ref: "#/components/schemas/LocatorInfo"
+    TestCaseInfo:
+      type: object
+      required: [module, testId, title, tags, describeGroup, filePath, lineNumber]
+      properties:
+        module:
+          type: string
+        testId:
+          type: string
+          nullable: true
+        title:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        describeGroup:
+          type: string
+          nullable: true
+        filePath:
+          type: string
+        lineNumber:
+          type: integer
+    TestDataSummary:
+      type: object
+      required: [module, filePath, fields, hasBoundaryValues, hasSecurityPayloads]
+      properties:
+        module:
+          type: string
+        filePath:
+          type: string
+        fields:
+          type: array
+          items:
+            type: object
+            required: [key, type]
+            properties:
+              key:
+                type: string
+              type:
+                type: string
+              itemCount:
+                type: integer
+        hasBoundaryValues:
+          type: boolean
+        hasSecurityPayloads:
+          type: boolean
+    RepositorySnapshot:
+      type: object
+      required: [id, createdAt, sourcePath, pageObjects, testCases, testData]
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        sourcePath:
+          type: string
+        pageObjects:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageObjectInfo"
+        testCases:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestCaseInfo"
+        testData:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestDataSummary"
+    KnowledgeEntry:
+      type: object
+      required: [id, module, category, title, content, sourceFile, sourceType, ingestedAt]
+      properties:
+        id:
+          type: string
+        module:
+          type: string
+          nullable: true
+        category:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        sourceFile:
+          type: string
+        sourceType:
+          type: string
+          enum: [snapshot, markdown]
+        ingestedAt:
+          type: string
+          format: date-time
+    AiCallLogEntry:
+      type: object
+      required: [id, agentType, prompt, response, status, refusalCategory, inputTokens, outputTokens, latencyMs, estimatedCostUsd, errorMessage, createdAt]
+      properties:
+        id:
+          type: string
+        agentType:
+          type: string
+        prompt:
+          type: string
+        response:
+          type: string
+        status:
+          type: string
+          enum: [success, refused, failure]
+        refusalCategory:
+          type: string
+          nullable: true
+        inputTokens:
+          type: integer
+        outputTokens:
+          type: integer
+        latencyMs:
+          type: integer
+        estimatedCostUsd:
+          type: number
+        errorMessage:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    BugAnalysis:
+      type: object
+      required: [id, testRunId, testCaseId, probableRootCause, severity, matchesKnownDefectId, confidence, evidenceUsed, recommendation, createdAt]
+      properties:
+        id:
+          type: string
+        testRunId:
+          type: string
+        testCaseId:
+          type: string
+          nullable: true
+        probableRootCause:
+          type: string
+        severity:
+          type: string
+          enum: [critical, high, medium, low, unknown]
+        matchesKnownDefectId:
+          type: string
+          nullable: true
+        confidence:
+          type: number
+        evidenceUsed:
+          type: array
+          items:
+            type: string
+        recommendation:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CandidateLocator:
+      type: object
+      required: [selector, description, confidence]
+      properties:
+        selector:
+          type: string
+        description:
+          type: string
+        confidence:
+          type: number
+    HealingReport:
+      type: object
+      required: [id, testRunId, testCaseId, originalLocator, targetFile, targetLocatorName, candidateLocators, classification, retryAttempted, retryResult, confidenceThresholdUsed, approvalStatus, approvedBy, appliedAt, createdAt]
+      properties:
+        id:
+          type: string
+        testRunId:
+          type: string
+        testCaseId:
+          type: string
+        originalLocator:
+          type: string
+          nullable: true
+        targetFile:
+          type: string
+          nullable: true
+        targetLocatorName:
+          type: string
+          nullable: true
+        candidateLocators:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateLocator"
+        classification:
+          type: string
+          enum: [locator-failure, assertion-failure, stale-auth, other]
+        retryAttempted:
+          type: boolean
+        retryResult:
+          type: string
+          nullable: true
+        confidenceThresholdUsed:
+          type: number
+        approvalStatus:
+          type: string
+          enum: [pending, approved, rejected, applied]
+        approvedBy:
+          type: string
+          nullable: true
+        appliedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    PageCapture:
+      type: object
+      required: [url, title, ariaSnapshot, interactiveElements, screenshotBase64, capturedAt]
+      properties:
+        url:
+          type: string
+        title:
+          type: string
+        ariaSnapshot:
+          type: string
+        interactiveElements:
+          type: array
+          items:
+            type: object
+            properties:
+              role:
+                type: string
+              name:
+                type: string
+              tag:
+                type: string
+        screenshotBase64:
+          type: string
+        capturedAt:
+          type: string
+          format: date-time
+    WorkflowStep:
+      type: object
+      required: [label, capture]
+      properties:
+        label:
+          type: string
+        capture:
+          $ref: "#/components/schemas/PageCapture"
+    WorkflowMap:
+      type: object
+      required: [id, module, entryPoint, steps, capturedAt]
+      properties:
+        id:
+          type: string
+        module:
+          type: string
+        entryPoint:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+        capturedAt:
+          type: string
+          format: date-time
+    WorkflowDiscoveryRun:
+      type: object
+      required: [id, module, entryPoint, status, capturedMap, aiNarrative, startedAt, finishedAt, errorMessage]
+      properties:
+        id:
+          type: string
+        module:
+          type: string
+        entryPoint:
+          type: string
+        status:
+          type: string
+          enum: [running, completed, failed]
+        capturedMap:
+          $ref: "#/components/schemas/WorkflowMap"
+        aiNarrative:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+    WorkflowComparisonEntry:
+      type: object
+      required: [documentedTitle, matched, matchedStepLabel]
+      properties:
+        documentedTitle:
+          type: string
+        matched:
+          type: boolean
+        matchedStepLabel:
+          type: string
+          nullable: true
+    WorkflowComparison:
+      type: object
+      required: [runId, agreements, discrepanciesDocumentedOnly, observedOnlySteps]
+      properties:
+        runId:
+          type: string
+        agreements:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowComparisonEntry"
+        discrepanciesDocumentedOnly:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowComparisonEntry"
+        observedOnlySteps:
+          type: array
+          items:
+            type: string
+    ProposedScenario:
+      type: object
+      required: [id, testPlanId, title, category, steps, expectedResult, priority, groundedIn, duplicatesExistingTestId, reviewStatus, reviewerNotes]
+      properties:
+        id:
+          type: string
+        testPlanId:
+          type: string
+        title:
+          type: string
+        category:
+          type: string
+          enum: [Functional, Boundary, Negative, Security, Accessibility, Performance]
+        steps:
+          type: array
+          items:
+            type: string
+        expectedResult:
+          type: string
+        priority:
+          type: string
+          enum: [high, medium, low]
+        groundedIn:
+          type: array
+          items:
+            type: string
+        duplicatesExistingTestId:
+          type: string
+          nullable: true
+        reviewStatus:
+          type: string
+          enum: [pending, approved, rejected, needs-revision]
+        reviewerNotes:
+          type: string
+          nullable: true
+    TestPlanWithScenarios:
+      type: object
+      required: [id, goal, module, status, createdAt, scenarios]
+      properties:
+        id:
+          type: string
+        goal:
+          type: string
+        module:
+          type: string
+        status:
+          type: string
+          enum: [proposed]
+        createdAt:
+          type: string
+          format: date-time
+        scenarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProposedScenario"

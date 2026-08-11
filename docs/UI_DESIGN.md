@@ -2,10 +2,11 @@
 
 ## Current state
 
-The UI has two pages, switched via lightweight tab state in `App.tsx` (no routing library yet — see [plans/DECISIONS.md](../plans/DECISIONS.md)):
+The UI has three pages, switched via lightweight tab state in `App.tsx` (no routing library yet — see [plans/DECISIONS.md](../plans/DECISIONS.md)):
 
 - `frontend/src/pages/HomePage.tsx` — proves the frontend/backend connection via `/api/health`.
 - `frontend/src/pages/RunTestPage.tsx` — the "Run Test" form (Product → Module → Test Type → Browser → Environment → Run Test), driven entirely by backend config (`GET /api/test-config`). Submitting starts a real Playwright run against LIMSTESTING (`POST /api/test-runs`) and streams live output into a scrolling log panel with a running/passed/failed status badge (`useTestRunStream`, backed by Server-Sent Events). The form disables while a run is active.
+- `frontend/src/pages/RunHistoryPage.tsx` — a paginated table of past runs (`GET /api/test-runs`, `useTestRunHistory`), with module ids resolved to display names via the same `useTestConfig` data `RunTestPage` uses (no duplicated lookup). Clicking a row fetches and displays that run's full persisted log (`GET /api/test-runs/:id`, `useTestRunDetail`) — reusing the `.test-run-log`/`.run-status` styles already established by `RunTestPage` rather than inventing new ones.
 
 No design system or component library has been chosen yet — deliberately, since none was specified and it's a bigger decision than this scaffold should make unilaterally.
 

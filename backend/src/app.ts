@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -13,6 +14,15 @@ export function createApp(): Express {
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json());
   app.use(requestLogger);
+
+  // Serves each run's static Allure HTML report (generated into
+  // <LIMSTESTING>/allure-report/<runId>/ by
+  // services/reporting/allureService.ts) at /reports/allure/<runId>/... —
+  // testRuns.controller.ts::downloadAllureReport redirects here rather than
+  // streaming the report itself.
+  if (config.limsTestingProjectPath) {
+    app.use("/reports/allure", express.static(join(config.limsTestingProjectPath, "allure-report")));
+  }
 
   app.use("/api", apiRouter);
 

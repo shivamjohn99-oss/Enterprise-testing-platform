@@ -2,20 +2,23 @@
 
 ## What
 
-Connected the portal to the user's existing LIMSTESTING Playwright project (`D:\ITDose\LIMSTESTING`) so pressing "Run Test" for Patient Registration actually kicks off a real test run against the live UAT app, with live streaming output.
+Implemented Steps 6, 7, 8, and 9 of `docs/implementation-plan/` in one pass, per the user's explicit "now step 6,7,8 and 9" instruction — all four specialized AI agents from the architecture proposal:
+
+- **Step 6 (Bug Analysis Agent)**: correlates a failed run's evidence into a root-cause analysis, with a known-defect fast-path and stale-auth detection ahead of any LLM call.
+- **Step 7 (Workflow Discovery)**: the first step to drive the live UAT app directly, mapping Patient Registration's real workflow non-destructively.
+- **Step 8 (Test Generation)**: turns a goal into a human-reviewed, approval-gated test plan grounded in real app structure.
+- **Step 9 (Self-Healing)**: the highest-risk step in the roadmap — locator-failure classification, confidence-gated retry, and a human-approval-gated write-back to LIMSTESTING's own source, implementing the architecture proposal's Appendix A exactly.
 
 ## Why
 
-Previous session left `RunTestPage` as a mock — submitting just displayed the payload. The user explicitly asked to connect the portal's frontend/backend to their existing LIMS testing project so pressing "Run" for Patient Registration starts a real run.
+The user is continuing through the formal phased implementation plan. Given the significantly higher risk profile of Steps 7 (first live-app browser driving) and 9 (only step that writes to LIMSTESTING's source) compared to anything built so far, three clarifying questions were asked before starting (mirroring the Step 5 API-key check-in): API key availability (none yet — same "build fully, verify what's verifiable" posture as Step 5), whether to actually run Step 7 live against the real UAT app (yes, read-only), and whether to actually exercise Step 9's `apply` write-back live (yes, once, on a trivial reversible change).
 
 ## Expected Output
 
-- `POST /api/test-runs` spawns the Playwright CLI in the LIMSTESTING checkout for the selected module/browser/test-type.
-- `GET /api/test-runs/:id/stream` streams live output via SSE.
-- `RunTestPage` shows a live-scrolling log and a running/passed/failed status badge instead of a static payload dump.
-- LIMSTESTING's `PatientRegistration.spec.js` gets real `@smoke` tags on a representative subset so "Smoke" is a genuinely fast run.
-- Full documentation/plans/logs updates per the repo's standing workflow rules.
+- All four agents built per their step documents' folder/API/database specs, no scope creep.
+- Everything not requiring a live LLM call verified for real, including against real historical data (`PREG-P-005`) and a real, deliberately-broken scratch locator for Step 9.
+- Full documentation/plans/logs updates per the project's standing rules and each step's own Definition of Done.
 
 ## Status
 
-Complete. Verified with two real runs against the live UAT app (not mocked): the first uniformly failed all 7 smoke tests due to a stale LIMSTESTING auth session (diagnosed, not a portal bug — see [plans/LEARNINGS.md](LEARNINGS.md)); after regenerating that session, a second run produced 6 passed / 1 genuine app-level failure, streamed live end-to-end and confirmed visually in a real browser (screenshots of both the running and finished states). Two real bugs were found and fixed live during this verification (Windows `spawn` needing `shell: true`, and a stuck-lock edge case) — see [plans/DECISIONS.md](DECISIONS.md) and [plans/LEARNINGS.md](LEARNINGS.md). `npm run lint` and `npm run build` both pass. See [plans/NEXT_TASK.md](NEXT_TASK.md) for what's next.
+Complete for everything within scope. Live verification found and fixed real bugs beyond the three steps' own code: a spurious known-defect match (Step 6, fixed via title-anchored scoring), an AI-failure status code leaking as a generic `500` instead of `503` (Step 8), a missing `entryUrl` due to an ES2022 class-field syntax gap in the Step 3 parser (surfaced by Step 7), a silently-`null` module inference for `PatientJourney.md` (Step 7), and a second occurrence of the same word-overlap-matching miscalibration lesson from Step 6 (Step 7's comparison feature). Step 9 was verified end-to-end against a real, deliberately-broken locator in a standalone scratch page object/spec added to LIMSTESTING (never touching real coverage): real classification, real live DOM capture, a manually-curated-but-live-verified candidate (no API key available for real generation), real `approve`/`apply` through the actual API producing a single precise line change, and a re-run confirming the fix genuinely works. `npm run lint` and `npm run build` pass across all three workspaces. See `plans/COMPLETED_TASKS.md` for the itemized record — not starting Step 10 per the user's standing "implement only what's asked, then stop" instruction.

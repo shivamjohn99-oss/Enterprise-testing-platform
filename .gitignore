@@ -30,6 +30,11 @@ Thumbs.db
 # Test / coverage
 coverage/
 
+# SQLite database (local run history — not committed)
+backend/data/
+*.sqlite
+*.sqlite-journal
+
 # Vite
 frontend/dist/
 .vite/

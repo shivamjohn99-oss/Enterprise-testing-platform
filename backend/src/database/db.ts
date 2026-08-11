@@ -1,0 +1,241 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { config } from "../config/env.js";
+
+const absolutePath = resolve(config.databasePath);
+mkdirSync(dirname(absolutePath), { recursive: true });
+
+export const db = new DatabaseSync(absolutePath);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS test_runs (
+    id TEXT PRIMARY KEY,
+    request TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    exit_code INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS test_run_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    line_number INTEGER NOT NULL,
+    content TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_test_run_logs_run_id ON test_run_logs(run_id);
+
+  CREATE TABLE IF NOT EXISTS repository_snapshots (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    payload TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS knowledge_entries (
+    id TEXT PRIMARY KEY,
+    module TEXT,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source_file TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    ingested_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_knowledge_entries_module ON knowledge_entries(module);
+  CREATE INDEX IF NOT EXISTS idx_knowledge_entries_category ON knowledge_entries(category);
+
+  CREATE TABLE IF NOT EXISTS bug_analyses (
+    id TEXT PRIMARY KEY,
+    test_run_id TEXT NOT NULL,
+    test_case_id TEXT,
+    probable_root_cause TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    matches_known_defect_id TEXT,
+    confidence REAL NOT NULL,
+    evidence_used TEXT NOT NULL,
+    recommendation TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_bug_analyses_test_run_id ON bug_analyses(test_run_id);
+
+  CREATE TABLE IF NOT EXISTS workflow_discovery_runs (
+    id TEXT PRIMARY KEY,
+    module TEXT NOT NULL,
+    entry_point TEXT NOT NULL,
+    status TEXT NOT NULL,
+    captured_map TEXT,
+    ai_narrative TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    error_message TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS test_plans (
+    id TEXT PRIMARY KEY,
+    goal TEXT NOT NULL,
+    module TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS proposed_scenarios (
+    id TEXT PRIMARY KEY,
+    test_plan_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    steps TEXT NOT NULL,
+    expected_result TEXT NOT NULL,
+    priority TEXT NOT NULL,
+    grounded_in TEXT NOT NULL,
+    duplicates_existing_test_id TEXT,
+    review_status TEXT NOT NULL,
+    reviewer_notes TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_proposed_scenarios_plan_id ON proposed_scenarios(test_plan_id);
+
+  CREATE TABLE IF NOT EXISTS healing_reports (
+    id TEXT PRIMARY KEY,
+    test_run_id TEXT NOT NULL,
+    test_case_id TEXT NOT NULL,
+    original_locator TEXT,
+    target_file TEXT,
+    target_locator_name TEXT,
+    candidate_locators TEXT NOT NULL,
+    classification TEXT NOT NULL,
+    retry_attempted INTEGER NOT NULL,
+    retry_result TEXT,
+    confidence_threshold_used REAL NOT NULL,
+    approval_status TEXT NOT NULL,
+    approved_by TEXT,
+    applied_at TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_healing_reports_status ON healing_reports(approval_status);
+
+  CREATE TABLE IF NOT EXISTS healing_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    confidence_threshold REAL NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS test_run_results (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    test_case_id TEXT,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    error_message TEXT,
+    screenshot_path TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_test_run_results_run_id ON test_run_results(run_id);
+
+  CREATE TABLE IF NOT EXISTS ai_call_logs (
+    id TEXT PRIMARY KEY,
+    agent_type TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    response TEXT NOT NULL,
+    status TEXT NOT NULL,
+    refusal_category TEXT,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    latency_ms INTEGER NOT NULL,
+    estimated_cost REAL NOT NULL,
+    error_message TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  -- Mode 2 — Autonomous Testing (docs/implementation-plan/autonomous-testing-mode.md).
+  -- Additive only; nothing above this line changes for Mode 2.
+  CREATE TABLE IF NOT EXISTS autonomous_runs (
+    id TEXT PRIMARY KEY,
+    request TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stages TEXT NOT NULL,
+    ai_available INTEGER NOT NULL,
+    module_id TEXT,
+    catalogue_match TEXT,
+    test_plan_id TEXT,
+    execution_run_id TEXT,
+    bug_analysis_ids TEXT NOT NULL,
+    healing_report_ids TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    error_message TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_autonomous_runs_status ON autonomous_runs(status);
+
+  -- Generated by the Test Generator Agent. Deliberately has no file-path
+  -- write target of its own — a candidate lives only in this table until a
+  -- human reviews it. Never auto-executed; see orchestrator/orchestrator.ts.
+  CREATE TABLE IF NOT EXISTS generated_test_candidates (
+    id TEXT PRIMARY KEY,
+    autonomous_run_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    module TEXT,
+    candidate_code TEXT NOT NULL,
+    target_file_hint TEXT,
+    grounded_in TEXT NOT NULL,
+    review_status TEXT NOT NULL,
+    reviewer_notes TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_generated_test_candidates_run_id ON generated_test_candidates(autonomous_run_id);
+`);
+
+/**
+ * SQLite has no `ADD COLUMN IF NOT EXISTS` — each of these is idempotent by
+ * simply ignoring the "duplicate column name" error on a second run, the
+ * same idempotency spirit as the `CREATE TABLE IF NOT EXISTS` statements
+ * above. Additive only: existing rows get NULL for these columns, which
+ * every reader (testRunsRepository.ts, moduleStatsService.ts) already
+ * treats as "unknown," not as an error.
+ */
+const testRunColumnMigrations = [
+  "ALTER TABLE test_runs ADD COLUMN module_id TEXT",
+  "ALTER TABLE test_runs ADD COLUMN total_tests INTEGER",
+  "ALTER TABLE test_runs ADD COLUMN passed_count INTEGER",
+  "ALTER TABLE test_runs ADD COLUMN failed_count INTEGER",
+  "ALTER TABLE test_runs ADD COLUMN allure_report_path TEXT",
+  "ALTER TABLE test_runs ADD COLUMN excel_report_path TEXT",
+  // Advanced Test Execution & Traceability (2026-08-02): execution config
+  // is NOT duplicated here — it already lives inside the `request` JSON
+  // column (executionMode/workers/retries). skipped_count and triggered_by
+  // are genuinely new result/metadata, not derivable from anything already
+  // stored.
+  "ALTER TABLE test_runs ADD COLUMN skipped_count INTEGER",
+  "ALTER TABLE test_runs ADD COLUMN triggered_by TEXT",
+  "ALTER TABLE test_run_results ADD COLUMN stack_trace TEXT",
+  "ALTER TABLE test_run_results ADD COLUMN started_at TEXT",
+  "ALTER TABLE test_run_results ADD COLUMN console_logs TEXT",
+  "ALTER TABLE test_run_results ADD COLUMN network_logs TEXT",
+];
+for (const migration of testRunColumnMigrations) {
+  try {
+    db.exec(migration);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes("duplicate column name")) throw err;
+  }
+}
+
+/**
+ * A row still marked "running" at process startup means the backend was
+ * restarted (or crashed) mid-run: the child process handle and in-memory
+ * EventEmitter for it are gone and cannot be recovered. Rather than leaving
+ * a run permanently stuck in "running" (which would also look like a live
+ * run to any client that requests it), mark it "error" so history stays
+ * honest. See plans/DECISIONS.md — "orphaned in-flight runs on restart."
+ */
+db.prepare(
+  `UPDATE test_runs SET status = 'error', finished_at = ? WHERE status = 'running'`,
+).run(new Date().toISOString());
